@@ -1,0 +1,239 @@
+# =====================================================================
+# Steax: 8 Go-микросервисов + PostgreSQL + Redis + RabbitMQ.
+#
+# Database-per-service: один postgres-контейнер, восемь изолированных
+# БД создаёт init-scripts/01-init-dbs.sql при первом старте.
+# Каждый сервис подключается только к своей БД.
+# =====================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: steax-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - steax-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: steax-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - steax-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-alpine
+    container_name: steax-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - steax-net
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth-service/Dockerfile
+    container_name: auth-service
+    environment:
+      PORT: "8081"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/auth_db?sslmode=disable"
+      JWT_SECRET: "super-secret-jwt-key-change-me"
+      JWT_EXPIRATION_HOURS: "24"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    networks:
+      - steax-net
+
+  store-catalog-service:
+    build:
+      context: .
+      dockerfile: services/store-catalog-service/Dockerfile
+    container_name: store-catalog-service
+    environment:
+      PORT: "8082"
+      GRPC_PORT: "9082"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/catalog_db?sslmode=disable"
+      REDIS_ADDR: "redis:6379"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+      - "9082:9082"
+    networks:
+      - steax-net
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+    container_name: order-service
+    environment:
+      PORT: "8083"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/order_db?sslmode=disable"
+      CATALOG_GRPC_ADDR: "store-catalog-service:9082"
+      WALLET_GRPC_ADDR: "billing-wallet-service:9084"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      store-catalog-service:
+        condition: service_started
+      billing-wallet-service:
+        condition: service_started
+    ports:
+      - "8083:8083"
+    networks:
+      - steax-net
+
+  billing-wallet-service:
+    build:
+      context: .
+      dockerfile: services/billing-wallet-service/Dockerfile
+    container_name: billing-wallet-service
+    environment:
+      PORT: "8084"
+      GRPC_PORT: "9084"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/wallet_db?sslmode=disable"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+      REVENUE_SHARE_PERCENT: "80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+      - "9084:9084"
+    networks:
+      - steax-net
+
+  library-service:
+    build:
+      context: .
+      dockerfile: services/library-service/Dockerfile
+    container_name: library-service
+    environment:
+      PORT: "8085"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/library_db?sslmode=disable"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8085:8085"
+    networks:
+      - steax-net
+
+  social-service:
+    build:
+      context: .
+      dockerfile: services/social-service/Dockerfile
+    container_name: social-service
+    environment:
+      PORT: "8086"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/social_db?sslmode=disable"
+      REDIS_ADDR: "redis:6379"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8086:8086"
+    networks:
+      - steax-net
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    container_name: notification-service
+    environment:
+      PORT: "8087"
+      DATABASE_URL: "postgres://postgres:postgres@postgres:5432/notification_db?sslmode=disable"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - "8087:8087"
+    networks:
+      - steax-net
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    container_name: api-gateway
+    environment:
+      PORT: "8080"
+      JWT_SECRET: "super-secret-jwt-key-change-me"
+      AUTH_SERVICE_URL: "http://auth-service:8081"
+      STORE_CATALOG_SERVICE_URL: "http://store-catalog-service:8082"
+      ORDER_SERVICE_URL: "http://order-service:8083"
+      BILLING_WALLET_SERVICE_URL: "http://billing-wallet-service:8084"
+      LIBRARY_SERVICE_URL: "http://library-service:8085"
+      SOCIAL_SERVICE_URL: "http://social-service:8086"
+      NOTIFICATION_SERVICE_URL: "http://notification-service:8087"
+    depends_on:
+      - auth-service
+      - store-catalog-service
+      - order-service
+      - billing-wallet-service
+      - library-service
+      - social-service
+      - notification-service
+    ports:
+      - "8080:8080"
+    networks:
+      - steax-net
+
+networks:
+  steax-net:
+    driver: bridge
+
+volumes:
+  postgres_data:

@@ -1,0 +1,13 @@
+go 1.22
+
+use (
+	./proto
+	./services/api-gateway
+	./services/auth-service
+	./services/billing-wallet-service
+	./services/library-service
+	./services/notification-service
+	./services/order-service
+	./services/social-service
+	./services/store-catalog-service
+)

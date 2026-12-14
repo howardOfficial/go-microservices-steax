@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+option go_package = "github.com/steax/proto/gen/wallet/v1";
+
+// WalletService — внутренний gRPC-доступ к кошельку (Billing & Wallet).
+// Вызывается order-service: Debit при покупке, Credit при выплатах/зачислениях.
+service WalletService {
+  rpc Debit(DebitRequest) returns (DebitResponse);
+  rpc Credit(CreditRequest) returns (CreditResponse);
+}
+
+message DebitRequest {
+  string user_id = 1;
+  int64 amount_cents = 2;
+  string ref = 3;
+}
+
+message DebitResponse {
+  bool ok = 1;
+  int64 balance_cents = 2;
+  string error = 3;
+}
+
+message CreditRequest {
+  string user_id = 1;
+  int64 amount_cents = 2;
+  string ref = 3;
+}
+
+message CreditResponse {
+  bool ok = 1;
+  int64 balance_cents = 2;
+  string error = 3;
+}

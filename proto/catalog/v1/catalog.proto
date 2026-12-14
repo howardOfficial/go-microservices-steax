@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package catalog.v1;
+
+option go_package = "github.com/steax/proto/gen/catalog/v1";
+
+// CatalogService — быстрые внутренние gRPC-вызовы store-catalog-service.
+// Используется order-service при оформлении покупки.
+service CatalogService {
+  // GetGamePrice возвращает актуальную цену игры для списания средств.
+  rpc GetGamePrice(GetGamePriceRequest) returns (GetGamePriceResponse);
+}
+
+message GetGamePriceRequest {
+  string game_id = 1;
+}
+
+message GetGamePriceResponse {
+  string game_id = 1;
+  string title = 2;
+  string developer_id = 3;
+  int64 price_cents = 4;
+  string currency = 5;
+}
